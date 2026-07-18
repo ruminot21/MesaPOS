@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>MesaPOS Admin</title><link rel="stylesheet" href="../assets/styles.css"></head>
+<body>
+<header class="topbar"><div class="brand"><div class="logo">⚙️</div><span>Administración MesaPOS</span></div><button id="logout" class="btn btn-soft hidden">Cerrar sesión</button></header>
+<main class="container">
+<div id="loginBox" class="login-wrap card"><h2>Acceso administrador</h2><p class="muted">Contraseña inicial: 1234</p><div class="field"><label>Contraseña</label><input id="password" type="password" placeholder="Ingrese contraseña"></div><button id="loginBtn" class="btn btn-dark" style="width:100%">Entrar</button></div>
+<div id="adminApp" class="hidden">
+<section class="hero"><h1>Configuración del sistema</h1><p>Modifica datos del local, mesas, productos y revisa el historial.</p></section>
+<div class="admin-nav"><button class="active" data-tab="general">General</button><button data-tab="products">Productos</button><button data-tab="history">Historial</button><button data-tab="security">Seguridad</button></div>
+
+<section id="tab-general" class="card">
+ <h2>Configuración general</h2>
+ <div class="grid grid-2">
+  <div class="field"><label>Nombre del local</label><input id="businessName"></div>
+  <div class="field"><label>Cantidad de mesas</label><input id="tables" type="number" min="1" max="200"></div>
+  <div class="field"><label>Servicio (%)</label><input id="serviceRate" type="number" min="0" max="100" step="1"></div>
+  <div class="field"><label>Moneda</label><select id="currency"><option value="CLP">CLP - Peso chileno</option><option value="ARS">ARS - Peso argentino</option><option value="USD">USD - Dólar</option><option value="EUR">EUR - Euro</option></select></div>
+ </div>
+ <button id="saveGeneral" class="btn btn-green">Guardar cambios</button>
+</section>
+
+<section id="tab-products" class="card hidden">
+ <div class="section-title"><h2>Productos</h2><button id="addProduct" class="btn btn-dark">Agregar producto</button></div>
+ <div id="productsList"></div>
+</section>
+
+<section id="tab-history" class="card hidden">
+ <div class="section-title"><h2>Historial de pedidos</h2><button id="clearOrders" class="btn btn-red">Borrar historial</button></div>
+ <div id="history"></div>
+</section>
+
+<section id="tab-security" class="card hidden">
+ <h2>Seguridad</h2>
+ <div class="field"><label>Nueva contraseña de administrador</label><input id="newPassword" type="password"></div>
+ <button id="savePassword" class="btn btn-dark">Cambiar contraseña</button>
+</section>
+</div>
+</main><div id="toast" class="toast hidden"></div><script src="../assets/shared.js"></script>
+<script>
+let logged=sessionStorage.getItem('mesapos_admin')==='1';
+function showLogin(){document.getElementById('loginBox').classList.toggle('hidden',logged);document.getElementById('adminApp').classList.toggle('hidden',!logged);document.getElementById('logout').classList.toggle('hidden',!logged);if(logged){loadGeneral();renderProducts();renderHistory()}}
+document.getElementById('loginBtn').onclick=()=>{if(document.getElementById('password').value===getConfig().adminPassword){logged=true;sessionStorage.setItem('mesapos_admin','1');showLogin();toast('Acceso correcto')}else toast('Contraseña incorrecta')};
+document.getElementById('logout').onclick=()=>{sessionStorage.removeItem('mesapos_admin');logged=false;showLogin()};
+document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{document.querySelectorAll('[data-tab]').forEach(x=>x.classList.toggle('active',x===b));['general','products','history','security'].forEach(t=>document.getElementById('tab-'+t).classList.toggle('hidden',t!==b.dataset.tab))});
+function loadGeneral(){const c=getConfig();businessName.value=c.businessName;tables.value=c.tables;serviceRate.value=Math.round(c.serviceRate*100);currency.value=c.currency}
+document.getElementById('saveGeneral').onclick=()=>{const c=getConfig();c.businessName=businessName.value.trim()||'MesaPOS';c.tables=Math.max(1,Number(tables.value)||1);c.serviceRate=Math.max(0,Number(serviceRate.value)||0)/100;c.currency=currency.value;c.locale=c.currency==='CLP'?'es-CL':c.currency==='ARS'?'es-AR':c.currency==='EUR'?'es-ES':'en-US';saveConfig(c);toast('Configuración guardada')};
+function renderProducts(){const ps=getProducts(),box=document.getElementById('productsList');box.innerHTML='';ps.forEach((p,i)=>{const r=document.createElement('div');r.className='admin-product-row';r.innerHTML=`<input value="${p.name}" data-k="name"><input type="number" value="${p.price}" data-k="price"><input value="${p.category}" data-k="category"><input value="${p.icon||''}" data-k="icon"><button class="btn btn-red">Eliminar</button>`;r.querySelectorAll('input').forEach(inp=>inp.onchange=()=>{const all=getProducts();all[i][inp.dataset.k]=inp.dataset.k==='price'?Number(inp.value):inp.value;saveProducts(all);toast('Producto actualizado')});r.querySelector('button').onclick=()=>{const all=getProducts();all.splice(i,1);saveProducts(all);renderProducts()};box.appendChild(r)})}
+document.getElementById('addProduct').onclick=()=>{const ps=getProducts();ps.push({id:'p'+Date.now(),name:'Nuevo producto',category:'General',price:0,icon:'🍽️',desc:'',active:true});saveProducts(ps);renderProducts()};
+function renderHistory(){const os=getOrders(),box=document.getElementById('history');box.innerHTML=os.length?'':'<div class="empty">No hay pedidos registrados.</div>';os.forEach(o=>{const e=document.createElement('div');e.className=`order-card ${o.status}`;e.innerHTML=`<div class="order-head"><div><strong>${o.id}</strong><div>Mesa ${o.table} · ${o.customer}</div><small class="muted">${nowText(o.createdAt)}</small></div>${statusBadge(o.status)}</div><div>Total: <strong>${money(o.total)}</strong></div><div>Pago: ${o.paymentStatus==='paid'?`${o.paymentMethod||'Pagado'} · ${o.paidAt?nowText(o.paidAt):''}`:'Pendiente'}</div>`;box.appendChild(e)})}
+document.getElementById('clearOrders').onclick=()=>{if(confirm('¿Seguro que deseas borrar todos los pedidos?')){saveOrders([]);renderHistory();toast('Historial borrado')}};
+document.getElementById('savePassword').onclick=()=>{const p=newPassword.value.trim();if(p.length<4)return toast('Usa mínimo 4 caracteres');const c=getConfig();c.adminPassword=p;saveConfig(c);newPassword.value='';toast('Contraseña cambiada')};
+window.addEventListener('mesaposUpdate',()=>{if(logged){renderProducts();renderHistory()}});
+showLogin();
+</script></body></html>

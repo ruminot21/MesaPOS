@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MesaPOS Cliente</title>
+<link rel="stylesheet" href="assets/styles.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand"><div class="logo">🍽️</div><span id="brandName">MesaPOS</span></div>
+  <span class="small">Pedido desde la mesa</span>
+</header>
+<main class="container">
+  <section class="hero"><h1>Haz tu pedido desde la mesa</h1><p>Selecciona tu número de mesa, agrega productos y envía el pedido.</p></section>
+  <div class="grid grid-2">
+    <div>
+      <div class="card">
+        <div class="section-title"><div><h2>1. Selecciona tu mesa</h2><div class="muted">Elige el número que aparece en tu mesa.</div></div></div>
+        <div id="tableGrid" class="table-grid"></div>
+      </div>
+      <div class="card" style="margin-top:18px">
+        <div class="section-title"><div><h2>2. Elige tus productos</h2><div class="muted">Filtra por categoría.</div></div></div>
+        <div id="categoryTabs" class="category-tabs"></div>
+        <div id="productsGrid" class="products"></div>
+      </div>
+    </div>
+    <aside class="card" style="height:max-content;position:sticky;top:90px">
+      <div class="section-title"><h2>Tu pedido</h2><span id="tableLabel" class="badge">Sin mesa</span></div>
+      <div id="cartList"></div><div id="cartEmpty" class="empty">No agregaste productos todavía.</div>
+      <div class="field" style="margin-top:14px"><label>Nombre</label><input id="customerName" placeholder="Ej: Eduardo"></div>
+      <div class="field"><label>Nota</label><textarea id="orderNote" rows="3" placeholder="Ej: sin cebolla"></textarea></div>
+      <div class="summary">
+        <div class="summary-row"><span>Subtotal</span><strong id="subtotal">$0</strong></div>
+        <div class="summary-row"><span>Servicio</span><strong id="service">$0</strong></div>
+        <div class="summary-row total"><span>Total</span><span id="total">$0</span></div>
+      </div>
+      <button id="sendOrder" class="btn btn-green" style="width:100%;margin-top:14px">Enviar pedido</button>
+      <div id="clientStatus"></div>
+    </aside>
+  </div>
+</main>
+<div id="toast" class="toast hidden"></div>
+<script src="assets/shared.js"></script>
+<script>
+let cart={},selectedTable=null,activeCategory='Todos';
+function products(){return getProducts().filter(p=>p.active!==false)}
+function renderBrand(){document.getElementById('brandName').textContent=getConfig().businessName}
+function renderTables(){
+ const c=getConfig(),orders=getOrders(),busy=new Set(orders.filter(o=>!['paid','cancelled'].includes(o.paymentStatus||o.status)).map(o=>o.table));
+ const box=document.getElementById('tableGrid');box.innerHTML='';
+ for(let i=1;i<=c.tables;i++){const b=document.createElement('button');b.className='table-btn'+(selectedTable===i?' selected':'')+(busy.has(i)?' busy':'');b.innerHTML=`Mesa ${i}<br><small>${busy.has(i)?'Ocupada':'Disponible'}</small>`;b.onclick=()=>{selectedTable=i;renderTables();renderCart()};box.appendChild(b)}
+}
+function renderCategories(){const cs=['Todos',...new Set(products().map(p=>p.category))],box=document.getElementById('categoryTabs');box.innerHTML='';cs.forEach(c=>{const b=document.createElement('button');b.className='cat-btn'+(activeCategory===c?' active':'');b.textContent=c;b.onclick=()=>{activeCategory=c;renderCategories();renderProducts()};box.appendChild(b)})}
+function renderProducts(){const list=activeCategory==='Todos'?products():products().filter(p=>p.category===activeCategory),box=document.getElementById('productsGrid');box.innerHTML='';list.forEach(p=>{const e=document.createElement('article');e.className='product';e.innerHTML=`<div class="product-icon">${p.icon||'🍽️'}</div><h4>${p.name}</h4><p>${p.desc||''}</p><div class="price-row"><span class="price">${money(p.price)}</span><button class="btn btn-dark">Agregar</button></div>`;e.querySelector('button').onclick=()=>{cart[p.id]=(cart[p.id]||0)+1;renderCart();toast('Producto agregado')};box.appendChild(e)})}
+function renderCart(){const ps=getProducts(),entries=Object.entries(cart).filter(([,q])=>q>0),box=document.getElementById('cartList');box.innerHTML='';document.getElementById('cartEmpty').classList.toggle('hidden',entries.length>0);document.getElementById('tableLabel').textContent=selectedTable?`Mesa ${selectedTable}`:'Sin mesa';let sub=0;entries.forEach(([id,q])=>{const p=ps.find(x=>x.id===id);if(!p)return;sub+=p.price*q;const e=document.createElement('div');e.className='cart-item';e.innerHTML=`<div><strong>${p.name}</strong><div class="muted">${money(p.price)} c/u</div></div><div class="qty"><button data-a="m">−</button><strong>${q}</strong><button data-a="p">+</button></div>`;e.querySelector('[data-a="m"]').onclick=()=>{cart[id]--;if(cart[id]<=0)delete cart[id];renderCart()};e.querySelector('[data-a="p"]').onclick=()=>{cart[id]++;renderCart()};box.appendChild(e)});const service=Math.round(sub*getConfig().serviceRate);document.getElementById('subtotal').textContent=money(sub);document.getElementById('service').textContent=money(service);document.getElementById('total').textContent=money(sub+service)}
+function send(){const entries=Object.entries(cart).filter(([,q])=>q>0);if(!selectedTable)return toast('Selecciona una mesa');if(!entries.length)return toast('Agrega productos');const ps=getProducts(),sub=entries.reduce((s,[id,q])=>s+(ps.find(p=>p.id===id)?.price||0)*q,0),service=Math.round(sub*getConfig().serviceRate);const o={id:uid(),table:selectedTable,customer:(document.getElementById('customerName').value||'Cliente').trim(),note:document.getElementById('orderNote').value.trim(),items:entries.map(([id,qty])=>{const p=ps.find(x=>x.id===id);return{id,name:p.name,price:p.price,qty}}),subtotal:sub,service,total:sub+service,status:'pending',paymentStatus:'unpaid',createdAt:Date.now()};const orders=getOrders();orders.unshift(o);saveOrders(orders);localStorage.setItem('mesapos_last_order',o.id);cart={};document.getElementById('orderNote').value='';renderCart();renderStatus();toast('Pedido enviado')}
+function renderStatus(){const id=localStorage.getItem('mesapos_last_order'),box=document.getElementById('clientStatus');if(!id){box.innerHTML='';return}const o=getOrders().find(x=>x.id===id);if(!o){box.innerHTML='';return}box.innerHTML=`<div class="notice"><strong>Pedido ${o.id}</strong><br>Estado: ${STATUS_LABELS[o.status]}<br>Pago: ${o.paymentStatus==='paid'?'Pagado':'Pendiente'}<br>Total: ${money(o.total)}</div>`}
+document.getElementById('sendOrder').onclick=send;
+window.addEventListener('mesaposUpdate',()=>{renderBrand();renderTables();renderCategories();renderProducts();renderStatus()});
+renderBrand();renderTables();renderCategories();renderProducts();renderCart();renderStatus();
+</script>
+</body></html>

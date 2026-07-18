@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>MesaPOS Mesero</title><link rel="stylesheet" href="../assets/styles.css"></head>
+<body>
+<header class="topbar"><div class="brand"><div class="logo">🧑‍🍳</div><span>Panel Mesero</span></div><span class="small">Acceso interno</span></header>
+<main class="container">
+<section class="hero"><h1>Gestión de pedidos y cobros</h1><p>Acepta pedidos, controla mesas pendientes y registra pagos.</p></section>
+<div id="stats" class="stats"></div>
+<div class="grid grid-2">
+ <div class="card"><div class="section-title"><h2>Pedidos activos</h2><button class="btn btn-soft" onclick="render()">Actualizar</button></div><div id="orders"></div></div>
+ <div class="card"><div class="section-title"><h2>Mesas y cuentas</h2></div><div id="tables" class="table-grid"></div></div>
+</div>
+<div class="card" style="margin-top:18px"><div class="section-title"><h2>Cuentas pendientes de pago</h2></div><div id="unpaid"></div></div>
+</main><div id="toast" class="toast hidden"></div><script src="../assets/shared.js"></script>
+<script>
+function setStatus(id,status){const os=getOrders(),o=os.find(x=>x.id===id);if(!o)return;o.status=status;if(status==='accepted')o.acceptedAt=Date.now();if(status==='preparing')o.kitchenSentAt=Date.now();if(status==='delivered')o.deliveredAt=Date.now();saveOrders(os);toast('Pedido actualizado')}
+function chargeOrder(id,method){const os=getOrders(),o=os.find(x=>x.id===id);if(!o)return;o.paymentStatus='paid';o.paymentMethod=method;o.paidAt=Date.now();o.status='paid';saveOrders(os);toast(`Pago registrado: ${method}`)}
+function items(o){return `<ul class="items-list">${o.items.map(i=>`<li>${i.qty} × ${i.name}</li>`).join('')}</ul>`}
+function render(){
+ const os=getOrders(),active=os.filter(o=>!['cancelled','paid'].includes(o.status)),unpaid=os.filter(o=>o.paymentStatus!=='paid'&&!['cancelled'].includes(o.status));
+ document.getElementById('stats').innerHTML=`<div class="stat"><span class="muted">Pendientes</span><strong>${active.filter(o=>o.status==='pending').length}</strong></div><div class="stat"><span class="muted">En proceso</span><strong>${active.filter(o=>['accepted','preparing'].includes(o.status)).length}</strong></div><div class="stat"><span class="muted">Listos</span><strong>${active.filter(o=>o.status==='ready').length}</strong></div><div class="stat"><span class="muted">Por cobrar</span><strong>${money(unpaid.reduce((s,o)=>s+o.total,0))}</strong></div>`;
+ const box=document.getElementById('orders');box.innerHTML=active.length?'':'<div class="empty">No hay pedidos activos.</div>';
+ active.forEach(o=>{const e=document.createElement('div');e.className=`order-card ${o.status}`;e.innerHTML=`<div class="order-head"><div><strong>${o.id}</strong><div>Mesa ${o.table} · ${o.customer}</div><small class="muted">${nowText(o.createdAt)}</small></div>${statusBadge(o.status)}</div>${items(o)}${o.note?`<div class="notice">Nota: ${o.note}</div>`:''}<strong>Total: ${money(o.total)}</strong><div class="order-actions"></div>`;const a=e.querySelector('.order-actions');if(o.status==='pending')a.innerHTML=`<button class="btn btn-green" data-s="accepted">Aceptar</button><button class="btn btn-red" data-s="cancelled">Rechazar</button>`;if(o.status==='accepted')a.innerHTML=`<button class="btn btn-yellow" data-s="preparing">Enviar a cocina</button>`;if(o.status==='ready')a.innerHTML=`<button class="btn btn-blue" data-s="delivered">Marcar entregado</button>`;a.querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>setStatus(o.id,b.dataset.s));box.appendChild(e)});
+ const t=document.getElementById('tables');t.innerHTML='';for(let i=1;i<=getConfig().tables;i++){const orders=unpaid.filter(o=>o.table===i),total=orders.reduce((s,o)=>s+o.total,0),d=document.createElement('div');d.className='table-btn'+(orders.length?' unpaid':'');d.innerHTML=`Mesa ${i}<br><small>${orders.length?`${orders.length} pedido(s)<br>${money(total)} pendiente`:'Sin deuda'}</small>`;t.appendChild(d)}
+ const u=document.getElementById('unpaid');u.innerHTML=unpaid.length?'':'<div class="empty">No hay cuentas pendientes.</div>';unpaid.forEach(o=>{const e=document.createElement('div');e.className='order-card delivered';e.innerHTML=`<div class="order-head"><div><strong>Mesa ${o.table} · ${o.id}</strong><div>${o.customer}</div></div><span class="badge pending">Sin pagar</span></div>${items(o)}<div class="summary-row total"><span>Total</span><span>${money(o.total)}</span></div><div class="order-actions"><button class="btn btn-green" data-pay="Efectivo">Cobrar efectivo</button><button class="btn btn-blue" data-pay="Tarjeta">Cobrar tarjeta</button><button class="btn btn-purple" data-pay="Transferencia">Transferencia</button></div>`;e.querySelectorAll('[data-pay]').forEach(b=>b.onclick=()=>chargeOrder(o.id,b.dataset.pay));u.appendChild(e)})
+}
+window.addEventListener('mesaposUpdate',render);render();
+</script></body></html>
